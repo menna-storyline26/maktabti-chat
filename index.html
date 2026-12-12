@@ -2368,6 +2368,17 @@ body.is-book .chat-launch { display: none; }
 
 body:has(.login-page) .chat-launch { display: none; }
 
+.build-tag {
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    color: var(--ink-3);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 1px 8px;
+    line-height: 1.6;
+}
+
 </style>
 <script id="chat-app">
 /* ============================================================
@@ -2384,7 +2395,7 @@ body:has(.login-page) .chat-launch { display: none; }
     const MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
     const FALLBACK_MODEL = 'openrouter/free';
 
-    const BUILD_TAG = 'نسخة 3';
+    const BUILD_TAG = 'v3';
     const STORE_KEY = 'maktabti-chat-v1';
     const DB_NAME = 'maktabti';
     const MAX_STORED = 60;
@@ -2809,10 +2820,35 @@ body:has(.login-page) .chat-launch { display: none; }
         if (panel) panel.querySelector('.chat-input').focus();
     }
 
+    /* ---------------- build tag on the shelf ---------------- */
+    function stampBuildTag() {
+        const app = document.getElementById('app');
+        if (!app) return;
+        if (document.querySelector('.build-tag')) return;
+        const host = app.querySelector('.topbar-side') || app.querySelector('.topbar') || app.querySelector('.page');
+        if (!host) return;
+        const tag = document.createElement('span');
+        tag.className = 'build-tag';
+        tag.textContent = BUILD_TAG;
+        host.appendChild(tag);
+    }
+
+    function watchBuildTag() {
+        stampBuildTag();
+        const app = document.getElementById('app');
+        if (app) new MutationObserver(stampBuildTag).observe(app, { childList: true, subtree: true });
+        let ticks = 0;
+        const timer = setInterval(() => {
+            stampBuildTag();
+            if (++ticks > 12 || document.querySelector('.build-tag')) clearInterval(timer);
+        }, 1000);
+    }
+
     /* ---------------- boot ---------------- */
     function boot() {
         if (!document.body) return;
         buildLauncher();
+        watchBuildTag();
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
     else boot();
