@@ -2384,6 +2384,7 @@ body:has(.login-page) .chat-launch { display: none; }
     const MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
     const FALLBACK_MODEL = 'openrouter/free';
 
+    const BUILD_TAG = 'نسخة 3';
     const STORE_KEY = 'maktabti-chat-v1';
     const DB_NAME = 'maktabti';
     const MAX_STORED = 60;
@@ -2621,13 +2622,25 @@ body:has(.login-page) .chat-launch { display: none; }
         return answer.trim();
     }
 
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
     async function askWithFallback(history, question, context) {
-        try {
-            return await askModel(history, question, context, MODEL);
-        } catch (err) {
-            console.warn('chat model:', err);
-            return askModel(history, question, context, FALLBACK_MODEL);
+        const attempts = [
+            [MODEL, 0],
+            [MODEL, 1200],
+            [FALLBACK_MODEL, 600],
+        ];
+        let lastError = null;
+        for (const [model, delay] of attempts) {
+            if (delay) await pause(delay);
+            try {
+                return await askModel(history, question, context, model);
+            } catch (err) {
+                lastError = err;
+                console.warn('chat model failed:', model, err && err.message);
+            }
         }
+        throw lastError || new Error('llm unavailable');
     }
 
     /* ---------------- chat state ---------------- */
@@ -2674,7 +2687,7 @@ body:has(.login-page) .chat-launch { display: none; }
                     <span class="chat-mark">${ICONS.bot}</span>
                     <div class="chat-head-text">
                         <p class="chat-title">رفيق المعرفة</p>
-                        <span class="chat-status" data-state="${LLM_API_KEY ? 'on' : 'off'}"><i></i>${LLM_API_KEY ? 'متصل' : 'محتاج تفعيل'}</span>
+                        <span class="chat-status" data-state="${LLM_API_KEY ? 'on' : 'off'}"><i></i>${LLM_API_KEY ? 'متصل' : 'محتاج تفعيل'} · ${BUILD_TAG}</span>
                     </div>
                     <button class="chat-close" type="button" aria-label="إغلاق">${ICONS.close}</button>
                 </header>
@@ -2778,7 +2791,7 @@ body:has(.login-page) .chat-launch { display: none; }
                 } catch (err) {
                     console.warn('chat:', err);
                     answer = localAnswer(text, shelf)
-                        || 'مش قادر أوصل للمساعد الذكي دلوقتي. جرّبي تاني بعد شوية — أو اسأليني عن حاجة من مكتبتك زي «بقرأ إيه دلوقتي؟».';
+                        || 'مش قادر أوصل للمساعد دلوقتي — جرّبي تاني بعد شوية.\n(لو المشكلة مستمرة، قولي لمنا وأنا أتابعها.)';
                 }
             } else {
                 answer = localAnswer(text, shelf) || NEEDS_KEY;
