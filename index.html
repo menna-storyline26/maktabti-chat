@@ -2395,7 +2395,7 @@ body:has(.login-page) .chat-launch { display: none; }
     const MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
     const FALLBACK_MODEL = 'openrouter/free';
 
-    const BUILD_TAG = 'v4';
+    const BUILD_TAG = 'v4.1';
     const STORE_KEY = 'maktabti-chat-v1';
     const DB_NAME = 'maktabti';
     const MAX_STORED = 60;
@@ -2637,10 +2637,11 @@ body:has(.login-page) .chat-launch { display: none; }
     const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
     async function askWithFallback(history, question, context) {
+        /* on a 429 the same model will fail again, so the next try switches model */
         const attempts = [
             [MODEL, 0],
-            [MODEL, 1200],
-            [FALLBACK_MODEL, 600],
+            [FALLBACK_MODEL, 800],
+            [FALLBACK_MODEL, 2500],
         ];
         let lastError = null;
         for (const [model, delay] of attempts) {
@@ -2802,8 +2803,7 @@ body:has(.login-page) .chat-launch { display: none; }
                     answer = await askWithFallback(messages.slice(0, -1), text, context);
                 } catch (err) {
                     console.warn('chat:', err);
-                    answer = localAnswer(text, shelf)
-                        || 'مش قادر أوصل للمساعد دلوقتي — جرّبي تاني بعد شوية.\n(لو المشكلة مستمرة، قولي لمنا وأنا أتابعها.)';
+                    answer = 'مش قادر أوصل للمساعد دلوقتي — جرّبي تاني بعد شوية.\n(لو المشكلة مستمرة، قولي لمنا وأنا أتابعها.)';
                 }
             } else {
                 answer = localAnswer(text, shelf) || NEEDS_KEY;
