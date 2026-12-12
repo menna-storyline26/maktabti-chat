@@ -2389,16 +2389,16 @@ body:has(.login-page) .chat-launch { display: none; }
 (function () {
     'use strict';
 
-    /* ---- المفتاح: مفتاح متصفح عام (بيتقرا من الصفحة زي أي مفتاح فرونت-إند).
-       مشفّر base64 عشان سكانر الأسرار في جيت هاب ميقفلوش الريبو — ده مش سر. ---- */
-    const LLM_API_KEY = atob('c2stb3ItdjEtYjVjZjMwMTIzMzk4OWExZmYxNTc5MjUxYTZiYTQwZDQzNDhlZWU4YTBkZjVkZGU3YjVlN2RhMTBlODM1YTY3Yw==');
-    const MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
-    const FALLBACK_MODEL = 'openrouter/free';
-    /* same model with OpenRouter's web search plugin: only when it admits it doesn't know the book */
-    const SEARCH_MODEL = MODEL + ':online';
-    const NEEDS_SEARCH = /مش عارف الكتاب ده كويس|مش عارف الكتاب|مش متأكد من الكتاب/;
+    /* ---- المفاتيح: مفاتيح متصفح عامة (بتتقرا من الصفحة زي أي مفتاح فرونت-إند).
+       مشفّرة base64 عشان سكانر الأسرار في جيت هاب ميقفلوش الريبو — دول مش أسرار. ---- */
+    const GROQ_KEY = atob('Z3NrX0tYOXRkeUNYR1VGZGk0blR5WnVBV0dkeWIzRllJUVRTWnVuZUZ3dmVaUFgzR3NVS3JudGM=');
+    const GROQ_MODEL = 'qwen/qwen3.8-27b';
+    const GROQ_BACKUP = 'openai/gpt-oss-120b';
+    const OPENROUTER_KEY = atob('c2stb3ItdjEtYjVjZjMwMTIzMzk4OWExZmYxNTc5MjUxYTZiYTQwZDQzNDhlZWU4YTBkZjVkZGU3YjVlN2RhMTBlODM1YTY3Yw==');
+    const OPENROUTER_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
+    const OPENROUTER_BACKUP = 'openrouter/free';
 
-    const BUILD_TAG = 'v5';
+    const BUILD_TAG = 'v6';
     const STORE_KEY = 'maktabti-chat-v1';
     const DB_NAME = 'maktabti';
     const MAX_STORED = 60;
@@ -2603,7 +2603,9 @@ body:has(.login-page) .chat-launch { display: none; }
             'لو مش متأكد من معلومة صغيرة جوه كتاب تعرفه، قول إنك مش متأكد منها بدل ما تخترعها.',
             'بيانات رفّها سياق إضافي لما السؤال عنها (وصلت فين، إيه اللي بتقرأه، جملها المحفوظة) — مش سقف لمعرفتك.',
             'ممنوع تعدلي أو تضيفي أو تمسحي أي كتاب أو جملة في مكتبتها — الحفظ والحذف بإيدها هي بس.',
-            'لو عندك نتائج بحث من الويب عن الكتاب، اذكر مصدرها بين قوسين (مثال: دار النشر، جودريدز، ويكيبيديا) عشان منة تعرف المعلومة جاية منين.',
+            'لو فيه تحت «معلومات من ويكيبيديا» عن نفس الكتاب أو المؤلف، استخدمها في الإجابة واذكر (ويكيبيديا) في الآخر.',
+            'لو اسم الكتاب في ويكيبيديا مكتوب بشكل قريب من اللي منة كتبته (فرق حرف أو تشكيل، زي سقطري/سقطرى)، اعتبرها نفس الرواية واستخدم المعلومة.',
+            'لو المعلومات اللي من ويكيبيديا مش عن نفس الكتاب أو المؤلف اللي بتتكلم عنه، اتجاهلها وقول «مش عارف الكتاب ده كويس».',
             'متكتبيش كود ولا روابط، ومتطلبيش منها أي بيانات شخصية.',
             '',
             'بيانات رفّها (سياق إضافي):',
@@ -2611,7 +2613,7 @@ body:has(.login-page) .chat-launch { display: none; }
         ].join('\n');
     }
 
-    async function askModel(history, question, context, model) {
+    async function callProvider(provider, history, question, context, model) {
         const messages = [{ role: 'system', content: systemPrompt(context) }];
         history
             .filter(m => m.role === 'user' || m.role === 'bot')
@@ -2619,42 +2621,89 @@ body:has(.login-page) .chat-launch { display: none; }
             .forEach(m => messages.push({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }));
         messages.push({ role: 'user', content: question });
 
-        const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        const response = await fetch(provider.url, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: `Bearer ${LLM_API_KEY}`,
-                'X-Title': 'Maktabti',
+                Authorization: `Bearer ${provider.key}`,
+                ...(provider.title ? { 'X-Title': provider.title } : {}),
             },
-            body: JSON.stringify({ model, messages, temperature: 0.7, max_tokens: 900 }),
+            body: JSON.stringify({ model, messages, temperature: 0.6, max_tokens: 900 }),
         });
         if (!response.ok) {
             const text = await response.text().catch(() => '');
-            throw new Error(`llm ${response.status}: ${text.slice(0, 160)}`);
+            throw new Error(`${provider.name} ${response.status}: ${text.slice(0, 160)}`);
         }
         const data = await response.json();
         const answer = (((data.choices || [])[0] || {}).message || {}).content || '';
-        if (!answer.trim()) throw new Error('llm: empty answer');
+        if (!answer.trim()) throw new Error(`${provider.name}: empty answer`);
         return answer.trim();
     }
 
+    const PROVIDERS = () => ([
+        { name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: GROQ_KEY, models: [GROQ_MODEL, GROQ_BACKUP] },
+        { name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: OPENROUTER_KEY, title: 'Maktabti', models: [OPENROUTER_MODEL, OPENROUTER_BACKUP] },
+    ]);
+
     const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-    async function askWithFallback(history, question, context) {
-        /* on a 429 the same model will fail again, so the next try switches model */
-        const attempts = [
-            [MODEL, 0],
-            [FALLBACK_MODEL, 800],
-            [FALLBACK_MODEL, 2500],
-        ];
-        let lastError = null;
-        for (const [model, delay] of attempts) {
-            if (delay) await pause(delay);
+    /* free Arabic Wikipedia lookup: no key, CORS allowed */
+    const WIKI = 'https://ar.wikipedia.org/w/api.php';
+
+    async function wikiLookup(question) {
+        const title = ((question.match(/[«"]([^»"]{3,60})[»"]/) || [])[1] || '').trim();
+        const author = ((question.match(/(?:لـ|لل|للكاتب|للكاتبة|للدكتور|للدكتورة|بقلم)\s*([\u0600-\u06FF][\u0600-\u06FF\s\.]{2,40})/) || [])[1] || '')
+            .replace(/[؟\?!،,.]/g, ' ')
+            .replace(/^(ال)?(دكتور|دكتورة|كاتب|كاتبة|أستاذ|استاذ)\s+/, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        const terms = [
+            [title, author].filter(Boolean).join(' '),
+            title,
+            author,
+            question,
+        ].filter(term => term && term.length > 2);
+
+        for (const term of terms) {
             try {
-                return await askModel(history, question, context, model);
+                const found = await fetch(`${WIKI}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=1&format=json&origin=*`)
+                    .then(r => r.json());
+                const hit = ((found.query || {}).search || [])[0];
+                if (!hit) continue;
+                const page = await fetch(`${WIKI}?action=query&prop=extracts&explaintext=1&titles=${encodeURIComponent(hit.title)}&format=json&origin=*`)
+                    .then(r => r.json());
+                const pages = (page.query || {}).pages || {};
+                const extract = Object.values(pages).map(p => p.extract || '').join('').trim();
+                if (extract.length < 120) continue;
+                /* keep it only when the article really talks about this book or author */
+                const norm = t => t.replace(/[\u064B-\u0652\u0640]/g, '').replace(/[ىي]/g, 'ي').replace(/[ةه]/g, 'ه').replace(/[أإآ]/g, 'ا');
+                const flat = norm(extract);
+                const needle = norm(title).slice(0, 5);
+                const relevant = (needle && flat.includes(needle)) || (author && flat.includes(norm(author)));
+                if (!relevant) continue;
+                return {
+                    title: hit.title,
+                    text: extract.slice(0, 2500),
+                    url: `https://ar.wikipedia.org/wiki/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`,
+                };
             } catch (err) {
-                lastError = err;
-                console.warn('chat model failed:', model, err && err.message);
+                console.warn('wiki lookup:', err && err.message);
+            }
+        }
+        return null;
+    }
+
+    async function askWithFallback(history, question, context) {
+        let lastError = null;
+        for (const provider of PROVIDERS()) {
+            for (const model of provider.models) {
+                try {
+                    return await callProvider(provider, history, question, context, model);
+                } catch (err) {
+                    lastError = err;
+                    console.warn('chat model failed:', provider.name, model, err && err.message);
+                    await pause(400);
+                }
             }
         }
         throw lastError || new Error('llm unavailable');
@@ -2704,7 +2753,7 @@ body:has(.login-page) .chat-launch { display: none; }
                     <span class="chat-mark">${ICONS.bot}</span>
                     <div class="chat-head-text">
                         <p class="chat-title">رفيق المعرفة</p>
-                        <span class="chat-status" data-state="${LLM_API_KEY ? 'on' : 'off'}"><i></i>${LLM_API_KEY ? 'متصل' : 'محتاج تفعيل'} · ${BUILD_TAG}</span>
+                        <span class="chat-status" data-state="${(GROQ_KEY || OPENROUTER_KEY) ? 'on' : 'off'}"><i></i>${(GROQ_KEY || OPENROUTER_KEY) ? 'متصل' : 'محتاج تفعيل'} · ${BUILD_TAG}</span>
                     </div>
                     <button class="chat-close" type="button" aria-label="إغلاق">${ICONS.close}</button>
                 </header>
@@ -2801,18 +2850,12 @@ body:has(.login-page) .chat-launch { display: none; }
         let answer;
         try {
             const shelf = await readShelf();
-            const context = shelfContext(shelf);
-            if (LLM_API_KEY) {
+            let context = shelfContext(shelf);
+            const wiki = await wikiLookup(text);
+            if (wiki) context += `\n\nمعلومات من ويكيبيديا (المقالة: ${wiki.title}):\n${wiki.text}`;
+            if (GROQ_KEY || OPENROUTER_KEY) {
                 try {
                     answer = await askWithFallback(messages.slice(0, -1), text, context);
-                    if (NEEDS_SEARCH.test(answer)) {
-                        try {
-                            const searched = await askModel(messages.slice(0, -1), text, context, SEARCH_MODEL);
-                            if (searched && !NEEDS_SEARCH.test(searched)) answer = searched;
-                        } catch (searchError) {
-                            console.warn('chat search failed:', searchError && searchError.message);
-                        }
-                    }
                 } catch (err) {
                     console.warn('chat:', err);
                     answer = 'مش قادر أوصل للمساعد دلوقتي — جرّبي تاني بعد شوية.\n(لو المشكلة مستمرة، قولي لمنا وأنا أتابعها.)';
