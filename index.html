@@ -2394,8 +2394,11 @@ body:has(.login-page) .chat-launch { display: none; }
     const LLM_API_KEY = atob('c2stb3ItdjEtYjVjZjMwMTIzMzk4OWExZmYxNTc5MjUxYTZiYTQwZDQzNDhlZWU4YTBkZjVkZGU3YjVlN2RhMTBlODM1YTY3Yw==');
     const MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
     const FALLBACK_MODEL = 'openrouter/free';
+    /* same model with OpenRouter's web search plugin: only when it admits it doesn't know the book */
+    const SEARCH_MODEL = MODEL + ':online';
+    const NEEDS_SEARCH = /مش عارف الكتاب ده كويس|مش عارف الكتاب|مش متأكد من الكتاب/;
 
-    const BUILD_TAG = 'v4.1';
+    const BUILD_TAG = 'v5';
     const STORE_KEY = 'maktabti-chat-v1';
     const DB_NAME = 'maktabti';
     const MAX_STORED = 60;
@@ -2600,6 +2603,7 @@ body:has(.login-page) .chat-launch { display: none; }
             'لو مش متأكد من معلومة صغيرة جوه كتاب تعرفه، قول إنك مش متأكد منها بدل ما تخترعها.',
             'بيانات رفّها سياق إضافي لما السؤال عنها (وصلت فين، إيه اللي بتقرأه، جملها المحفوظة) — مش سقف لمعرفتك.',
             'ممنوع تعدلي أو تضيفي أو تمسحي أي كتاب أو جملة في مكتبتها — الحفظ والحذف بإيدها هي بس.',
+            'لو عندك نتائج بحث من الويب عن الكتاب، اذكر مصدرها بين قوسين (مثال: دار النشر، جودريدز، ويكيبيديا) عشان منة تعرف المعلومة جاية منين.',
             'متكتبيش كود ولا روابط، ومتطلبيش منها أي بيانات شخصية.',
             '',
             'بيانات رفّها (سياق إضافي):',
@@ -2801,6 +2805,14 @@ body:has(.login-page) .chat-launch { display: none; }
             if (LLM_API_KEY) {
                 try {
                     answer = await askWithFallback(messages.slice(0, -1), text, context);
+                    if (NEEDS_SEARCH.test(answer)) {
+                        try {
+                            const searched = await askModel(messages.slice(0, -1), text, context, SEARCH_MODEL);
+                            if (searched && !NEEDS_SEARCH.test(searched)) answer = searched;
+                        } catch (searchError) {
+                            console.warn('chat search failed:', searchError && searchError.message);
+                        }
+                    }
                 } catch (err) {
                     console.warn('chat:', err);
                     answer = 'مش قادر أوصل للمساعد دلوقتي — جرّبي تاني بعد شوية.\n(لو المشكلة مستمرة، قولي لمنا وأنا أتابعها.)';
